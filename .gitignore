@@ -72,3 +72,12 @@ webapp/resources/public/data/connections-metadata.json
 .claude
 # WASM build output
 gateway/rdp/wasm/target/
+
+# Auto-generated workspace tooling (~/.ai-hub)
+scripts/check/all.sh
+scripts/clean/all.sh
+scripts/dispatch.py
+scripts/lib/cosmos_command.py
+scripts/ship/all.sh
+scripts/test/all.sh
+workspace_custom.mk
