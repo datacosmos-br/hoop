@@ -51,13 +51,16 @@ type HttpProxyServer struct {
 }
 
 type httpProxySession struct {
-	sid           string
-	ctx           context.Context
-	cancelFn      func(msg string, a ...any)
-	streamClient  pb.ClientTransport
-	responseStore sync.Map    // stores response channels per connectionID
-	closed        atomic.Bool // fast-fail flag to avoid mutex contention on session close
-	connCounter   atomic.Int64
+	sid            string
+	orgID          string // owning org, used to gate and run the AI session analyzer
+	connectionName string
+	userSubject    string
+	ctx            context.Context
+	cancelFn       func(msg string, a ...any)
+	streamClient   pb.ClientTransport
+	responseStore  sync.Map    // stores response channels per connectionID
+	closed         atomic.Bool // fast-fail flag to avoid mutex contention on session close
+	connCounter    atomic.Int64
 }
 
 func GetServerInstance() *HttpProxyServer {
@@ -356,8 +359,11 @@ func (s *HttpProxyServer) getOrCreateSession(secretKeyHash, correlationID string
 		fmt.Errorf("http proxy connection access expired"))
 
 	session := &httpProxySession{
-		sid: sid,
-		ctx: ctx,
+		sid:            sid,
+		orgID:          dba.OrgID,
+		connectionName: dba.ConnectionName,
+		userSubject:    dba.UserSubject,
+		ctx:            ctx,
 		cancelFn: func(msg string, a ...any) {
 			cancelFn(fmt.Errorf(msg, a...))
 			timeoutCancelFn()

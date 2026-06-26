@@ -1,17 +1,13 @@
-package apiai
+package aianalyzer
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
-
-	"github.com/google/uuid"
-	"github.com/hoophq/hoop/gateway/aiclients"
-	"github.com/hoophq/hoop/gateway/models"
 )
 
-// RiskLevel represents the assessed risk of a session command or query.
+// RiskLevel represents the assessed risk of a session command, query, or request.
 type RiskLevel string
 
 const (
@@ -20,14 +16,17 @@ const (
 	RiskLevelHigh   RiskLevel = "high"
 )
 
-// SessionAnalysisResult holds the outcome of an AI analysis.
-type SessionAnalysisResult struct {
+// Result holds the outcome of a single AI classification.
+type Result struct {
 	RiskLevel   RiskLevel
 	Title       string
 	Explanation string
 }
 
-const SessionAnalyzerSystemPrompt = `You are a security-focused execution risk classifier for commands, scripts, and database queries.
+// SystemPrompt is the default system prompt driving the risk classification.
+// It is exported so the gateway can surface it as a configurable default in the
+// admin UI without duplicating the text.
+const SystemPrompt = `You are a security-focused execution risk classifier for commands, scripts, and database queries.
 
 Goal: choose exactly ONE tool to call:
 - LowRiskAISessionAnalyzer
@@ -50,8 +49,8 @@ Output rules (strict):
 4) Do not mention policies. Do not mention tool names in the text fields.`
 
 // riskToolSchema is shared by all three risk classifier tools.
-var riskToolSchema = aiclients.ToolInputSchema{
-	Properties: map[string]aiclients.ToolProperty{
+var riskToolSchema = ToolInputSchema{
+	Properties: map[string]ToolProperty{
 		"title": {
 			Type:        "string",
 			Description: "Short label (max 4 words) summarizing the main concern or reassurance.",
@@ -64,7 +63,7 @@ var riskToolSchema = aiclients.ToolInputSchema{
 	Required: []string{"title", "explanation"},
 }
 
-var sessionAnalyzerTools = []aiclients.Tool{
+var sessionAnalyzerTools = []Tool{
 	{
 		Name:        "LowRiskAISessionAnalyzer",
 		Description: "Select when the input is safe to execute: non-destructive, scoped, and low operational/security impact.",
@@ -82,37 +81,32 @@ var sessionAnalyzerTools = []aiclients.Tool{
 	},
 }
 
-// AnalyzeSession sends the given command/query to the configured AI provider
-// and returns a risk classification with a short title and explanation.
+// Analyze sends the given command/query/request to the AI provider behind the
+// supplied client and returns a risk classification with a short title and
+// explanation.
 //
 // The model is expected to call exactly one of the three risk tools; the tool
 // name is mapped to RiskLevelLow / RiskLevelMedium / RiskLevelHigh.
 //
-// customPrompt, when non-empty, is appended to the default system prompt so
+// customPrompt, when non-empty, is prepended to the default system prompt so
 // the tool-calling contract (LowRisk/MediumRisk/HighRisk) is preserved.
-func AnalyzeSession(ctx context.Context, orgID uuid.UUID, content string, customPrompt *string) (*SessionAnalysisResult, error) {
-	provider, err := models.GetAIProvider(orgID, models.AISessionAnalyzerFeature)
-	if err != nil || provider == nil {
-		return nil, fmt.Errorf("session analyzer: failed to load ai provider: %w", err)
+func Analyze(ctx context.Context, client LLMClient, content, customPrompt string) (*Result, error) {
+	if client == nil {
+		return nil, fmt.Errorf("session analyzer: nil ai client")
 	}
 
-	client, err := aiclients.NewClient(*provider)
-	if err != nil {
-		return nil, fmt.Errorf("session analyzer: failed to create ai client: %w", err)
+	systemPrompt := SystemPrompt
+	if strings.TrimSpace(customPrompt) != "" {
+		systemPrompt = strings.TrimSpace(customPrompt) + "\n\n" + SystemPrompt
 	}
 
-	systemPrompt := SessionAnalyzerSystemPrompt
-	if customPrompt != nil && strings.TrimSpace(*customPrompt) != "" {
-		systemPrompt = strings.TrimSpace(*customPrompt) + "\n\n" + SessionAnalyzerSystemPrompt
-	}
-
-	resp, err := client.Chat(ctx, aiclients.ChatRequest{
+	resp, err := client.Chat(ctx, ChatRequest{
 		SystemPrompt: systemPrompt,
-		Messages: []aiclients.Message{
-			{Role: aiclients.RoleUser, Content: content},
+		Messages: []Message{
+			{Role: RoleUser, Content: content},
 		},
 		Tools:      sessionAnalyzerTools,
-		ToolChoice: aiclients.ToolChoiceAuto,
+		ToolChoice: ToolChoiceAuto,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session analyzer: chat request failed: %w", err)
@@ -142,7 +136,7 @@ func AnalyzeSession(ctx context.Context, orgID uuid.UUID, content string, custom
 		return nil, fmt.Errorf("session analyzer: unexpected tool call %q", tc.Name)
 	}
 
-	return &SessionAnalysisResult{
+	return &Result{
 		RiskLevel:   level,
 		Title:       args.Title,
 		Explanation: args.Explanation,
