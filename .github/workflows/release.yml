@@ -4,6 +4,11 @@ on:
   push:
     tags:
       - "*.*.*"
+      # Datacosmos fork: `-dc` release tags are handled by release-dc.yml,
+      # which publishes to ghcr.io/datacosmos-br. Exclude them here so the
+      # upstream pipeline (DockerHub/S3/brew, needs hoophq secrets) never
+      # fires on a fork release tag like `1.105.3-dc.1`.
+      - "!*-dc.*"
 
 jobs:
   test:
