@@ -13,7 +13,6 @@ var secretReferencePrefixes = []string{
 	"_envjson:",
 	"_vaultkv1:",
 	"_vaultkv2:",
-	"_aws_iam_rds:",
 }
 
 // IsSecretReference reports whether a base64-encoded envvar value decodes
@@ -35,24 +34,6 @@ func IsSecretReference(encodedValue string) bool {
 	return false
 }
 
-// isBooleanValue reports whether an encoded envvar value decodes to
-// "true" or "false". Boolean toggles aren't secrets and round-trip so
-// the UI can render their current state.
-func isBooleanValue(encodedValue string) bool {
-	if encodedValue == "" {
-		return false
-	}
-	decoded, err := base64.StdEncoding.DecodeString(encodedValue)
-	if err != nil {
-		return false
-	}
-	switch string(decoded) {
-	case "true", "false":
-		return true
-	}
-	return false
-}
-
 func hasAnySecretReference(envs map[string]string) bool {
 	for _, v := range envs {
 		if IsSecretReference(v) {
@@ -65,17 +46,17 @@ func hasAnySecretReference(envs map[string]string) bool {
 // stripInlineSecrets returns a copy of envs where inline secret values
 // are blanked out. References and boolean toggles round-trip; the key
 // set is preserved so the UI knows which credentials exist.
-func stripInlineSecrets(envs map[string]string) map[string]string {
+func stripInlineSecrets(envs map[string]string) map[string]any {
 	if envs == nil {
 		return nil
 	}
-	out := make(map[string]string, len(envs))
+	out := make(map[string]any, len(envs))
 	for k, v := range envs {
-		if IsSecretReference(v) || isBooleanValue(v) {
+		if IsSecretReference(v) {
 			out[k] = v
 			continue
 		}
-		out[k] = ""
+		out[k] = nil
 	}
 	return out
 }
