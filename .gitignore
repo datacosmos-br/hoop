@@ -46,6 +46,10 @@ go.work.sum
 libhoop
 .terraform*
 
+# AI-hub local workspace tooling
+.code-review-graphignore
+.waza.yaml
+
 # certs
 *.v3.ext
 *.crt
