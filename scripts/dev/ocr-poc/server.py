@@ -28,7 +28,9 @@ app = FastAPI()
 # Report the device actually usable at runtime, not just the build flavor:
 # a GPU paddle build with no visible CUDA device silently runs on CPU, which
 # would invalidate the benchmark numbers.
-HAS_GPU = paddle.device.is_compiled_with_cuda() and paddle.device.cuda.device_count() > 0
+HAS_GPU = (
+    paddle.device.is_compiled_with_cuda() and paddle.device.cuda.device_count() > 0
+)
 DEVICE = "gpu" if HAS_GPU else "cpu"
 
 # det+rec only: screen captures are upright, angle classification is waste.
@@ -57,16 +59,14 @@ async def ocr(request: Request):
             xs = [p[0] for p in box]
             ys = [p[1] for p in box]
             x, y = int(min(xs)), int(min(ys))
-            words.append(
-                {
-                    "text": text,
-                    "conf": float(conf),
-                    "x": x,
-                    "y": y,
-                    "w": int(max(xs)) - x,
-                    "h": int(max(ys)) - y,
-                }
-            )
+            words.append({
+                "text": text,
+                "conf": float(conf),
+                "x": x,
+                "y": y,
+                "w": int(max(xs)) - x,
+                "h": int(max(ys)) - y,
+            })
     return {"duration_ms": duration_ms, "words": words}
 
 

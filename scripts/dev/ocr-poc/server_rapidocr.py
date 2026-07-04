@@ -35,10 +35,9 @@ import time
 import cv2
 import numpy as np
 import onnxruntime
+from device_policy import cuda_device_count, resolve_device
 from fastapi import FastAPI, Request, Response
 from rapidocr import RapidOCR
-
-from device_policy import cuda_device_count, resolve_device
 
 app = FastAPI()
 logger = logging.getLogger("uvicorn.error")
@@ -66,7 +65,7 @@ ENGINE = RapidOCR(
         "Det.limit_type": "max",
         "Det.limit_side_len": 2048,
         "EngineConfig.onnxruntime.use_cuda": USE_CUDA,
-    }
+    },
 )
 
 
@@ -79,27 +78,31 @@ def _run_ocr(img) -> dict:
     """Synchronous inference + box extraction. Runs in a thread executor so it
     never blocks the event loop (RapidOCR/ONNXRuntime is blocking CPU work);
     otherwise a single in-flight inference stalls the whole worker and the
-    agent's concurrent chunk requests queue until they time out."""
+    agent's concurrent chunk requests queue until they time out.
+    """
     start = time.perf_counter()
     result = ENGINE(img)
     duration_ms = (time.perf_counter() - start) * 1000.0
 
     words = []
     if result is not None and result.boxes is not None:
-        for box, text, conf in zip(result.boxes, result.txts, result.scores):
+        for box, text, conf in zip(
+            result.boxes,
+            result.txts,
+            result.scores,
+            strict=False,
+        ):
             xs = [p[0] for p in box]
             ys = [p[1] for p in box]
             x, y = int(min(xs)), int(min(ys))
-            words.append(
-                {
-                    "text": text,
-                    "conf": float(conf),
-                    "x": x,
-                    "y": y,
-                    "w": int(max(xs)) - x,
-                    "h": int(max(ys)) - y,
-                }
-            )
+            words.append({
+                "text": text,
+                "conf": float(conf),
+                "x": x,
+                "y": y,
+                "w": int(max(xs)) - x,
+                "h": int(max(ys)) - y,
+            })
     return {"duration_ms": duration_ms, "words": words}
 
 
@@ -117,7 +120,8 @@ async def ocr(request: Request):
 def warmup() -> None:
     """Warm up the models so the first benchmark request is not an outlier.
     Logged explicitly: provider initialization failures (especially CUDA EP)
-    surface here, and the operator should see the device they failed on."""
+    surface here, and the operator should see the device they failed on.
+    """
     warm = np.full((64, 320, 3), 255, dtype=np.uint8)
     cv2.putText(warm, "warmup 123", (4, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 2)
     try:
