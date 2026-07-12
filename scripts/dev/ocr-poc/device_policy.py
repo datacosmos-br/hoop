@@ -18,11 +18,12 @@ CUDA_ERROR_NO_DEVICE = 100
 
 
 def cuda_device_count() -> int:
-    """Count CUDA devices via the driver API. With nvidia-container-toolkit,
-    libcuda.so.1 only exists inside the container when a GPU was passed
-    (--gpus), so a missing library reliably means "no GPU here". Failure
-    modes are classified in logs so a broken GPU runtime is not misread as
-    a plain "no GPU" deployment.
+    """Count CUDA devices via the driver API.
+
+    With nvidia-container-toolkit, libcuda.so.1 only exists inside the
+    container when a GPU was passed (--gpus), so a missing library reliably
+    means "no GPU here". Failure modes are classified in logs so a broken
+    GPU runtime is not misread as a plain "no GPU" deployment.
     """
     try:
         cuda = ctypes.CDLL("libcuda.so.1")
@@ -52,10 +53,22 @@ def cuda_device_count() -> int:
 
 
 def resolve_device(
+    *,
     cuda_compiled: bool,
     cuda_devices: int,
     allow_cpu_fallback: bool,
 ) -> str:
+    """Pure device-selection policy.
+
+    Keyword-only parameters: the boolean/integer policy inputs are easy to
+    swap positionally (FBT001), and every caller passes them by name anyway.
+
+    - CPU build: always CPU (no policy involved).
+    - GPU build + visible device: CUDA.
+    - GPU build + no device: refuse (deployment error) unless fallback is
+      explicitly allowed — a GPU image silently running on CPU would burn
+      CPU and quietly miss latency targets.
+    """
     """Pure device-selection policy.
 
     - CPU build: always CPU (no policy involved).

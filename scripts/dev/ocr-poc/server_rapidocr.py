@@ -39,6 +39,10 @@ from device_policy import cuda_device_count, resolve_device
 from fastapi import FastAPI, Request, Response
 from rapidocr import RapidOCR
 
+type JsonValue = (
+    bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
+)
+
 app = FastAPI()
 logger = logging.getLogger("uvicorn.error")
 
@@ -70,21 +74,24 @@ ENGINE = RapidOCR(
 
 
 @app.get("/healthz")
-def healthz():
+def healthz() -> dict[str, str]:
+    """Report liveness and the device actually in use."""
     return {"status": "ok", "device": DEVICE}
 
 
-def _run_ocr(img) -> dict:
-    """Synchronous inference + box extraction. Runs in a thread executor so it
-    never blocks the event loop (RapidOCR/ONNXRuntime is blocking CPU work);
-    otherwise a single in-flight inference stalls the whole worker and the
-    agent's concurrent chunk requests queue until they time out.
+def _run_ocr(img: np.ndarray) -> dict[str, JsonValue]:
+    """Run synchronous inference and extract word boxes.
+
+    Runs in a thread executor so it never blocks the event loop
+    (RapidOCR/ONNXRuntime is blocking CPU work); otherwise a single
+    in-flight inference stalls the whole worker and the agent's concurrent
+    chunk requests queue until they time out.
     """
     start = time.perf_counter()
     result = ENGINE(img)
     duration_ms = (time.perf_counter() - start) * 1000.0
 
-    words = []
+    words: list[dict[str, JsonValue]] = []
     if result is not None and result.boxes is not None:
         for box, text, conf in zip(
             result.boxes,
@@ -107,7 +114,8 @@ def _run_ocr(img) -> dict:
 
 
 @app.post("/ocr")
-async def ocr(request: Request):
+async def ocr(request: Request) -> dict[str, JsonValue] | Response:
+    """Run OCR on the posted image bytes via the thread executor."""
     body = await request.body()
     img = cv2.imdecode(np.frombuffer(body, dtype=np.uint8), cv2.IMREAD_COLOR)
     if img is None:
@@ -119,6 +127,7 @@ async def ocr(request: Request):
 
 def warmup() -> None:
     """Warm up the models so the first benchmark request is not an outlier.
+
     Logged explicitly: provider initialization failures (especially CUDA EP)
     surface here, and the operator should see the device they failed on.
     """

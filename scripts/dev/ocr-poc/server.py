@@ -23,6 +23,10 @@ import paddle
 from fastapi import FastAPI, Request, Response
 from paddleocr import PaddleOCR
 
+type JsonValue = (
+    bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
+)
+
 app = FastAPI()
 
 # Report the device actually usable at runtime, not just the build flavor:
@@ -38,12 +42,14 @@ ENGINE = PaddleOCR(use_angle_cls=False, lang="en", show_log=False, use_gpu=HAS_G
 
 
 @app.get("/healthz")
-def healthz():
+def healthz() -> dict[str, str]:
+    """Report liveness and the device actually in use."""
     return {"status": "ok", "device": DEVICE}
 
 
 @app.post("/ocr")
-async def ocr(request: Request):
+async def ocr(request: Request) -> dict[str, JsonValue] | Response:
+    """Run OCR on the posted image bytes and return words with boxes."""
     body = await request.body()
     img = cv2.imdecode(np.frombuffer(body, dtype=np.uint8), cv2.IMREAD_COLOR)
     if img is None:
@@ -53,7 +59,7 @@ async def ocr(request: Request):
     result = ENGINE.ocr(img, cls=False)
     duration_ms = (time.perf_counter() - start) * 1000.0
 
-    words = []
+    words: list[dict[str, JsonValue]] = []
     for page in result or []:
         for box, (text, conf) in page or []:
             xs = [p[0] for p in box]
